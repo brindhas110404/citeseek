@@ -6,6 +6,10 @@
 
 **Live demo:** https://citeseek.brindhas110404.workers.dev
 
+![CiteSeek answers "What BLEU score did the Transformer get on English-to-German translation?" with 28.4 and two citations; clicking a citation opens the source passage from "Attention Is All You Need" with the matching words highlighted](docs/citeseek-demo.gif)
+
+*Recorded on the live site on 2026-12-22: one question across a library of 7 papers. CiteSeek finds 6 relevant passages, answers "28.4", and clicking a citation opens the exact passage it came from.*
+
 CiteSeek turns research papers into a conversation. Upload a PDF, ask questions in plain English, and get answers grounded in the paper's text. Answers include numbered citations; click one to inspect the retrieved passage behind it. Check important claims against the original paper.
 
 Built entirely on Cloudflare's developer platform: Workers AI, Vectorize, Workflows, Durable Objects, D1 and KV. It runs on the free plan with no credit card.
