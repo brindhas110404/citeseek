@@ -1,0 +1,56 @@
+{
+  "about": "CiteSeek retrieval evaluation. 40 questions over 5 public papers (all on CiteSeek's globe). A question counts as a hit at k if one of the top k passages contains one of its gold phrases. Gold phrases were checked against each paper's text. type: exact = the question names a specific term, number or identifier; paraphrase = the question is worded differently from the paper.",
+  "papers": [
+    { "key": "bert", "arxiv": "1810.04805", "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding", "match": ["deep bidirectional transformers"] },
+    { "key": "rag", "arxiv": "2005.11401", "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", "match": ["retrieval-augmented generation", "retrieval augmented generation"] },
+    { "key": "dpr", "arxiv": "2004.04906", "title": "Dense Passage Retrieval for Open-Domain Question Answering", "match": ["dense passage retrieval"] },
+    { "key": "sbert", "arxiv": "1908.10084", "title": "Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks", "match": ["sentence-bert", "siamese bert"] },
+    { "key": "lora", "arxiv": "2106.09685", "title": "LoRA: Low-Rank Adaptation of Large Language Models", "match": ["low-rank adaptation", "low rank adaptation"] }
+  ],
+  "cases": [
+    { "id": "b1", "paper": "bert", "type": "exact", "question": "What percentage of WordPiece tokens does BERT mask in each sequence?", "gold": ["15% of all wordpiece tokens"] },
+    { "id": "b2", "paper": "bert", "type": "exact", "question": "How many total parameters does BERT-LARGE have?", "gold": ["total parameters=340m"] },
+    { "id": "b3", "paper": "bert", "type": "exact", "question": "What score did BERT reach on the GLUE benchmark?", "gold": ["glue score to 80.5%"] },
+    { "id": "b4", "paper": "bert", "type": "exact", "question": "What test F1 does BERT get on SQuAD v1.1?", "gold": ["test f1 to 93.2"] },
+    { "id": "b5", "paper": "bert", "type": "paraphrase", "question": "Apart from predicting hidden words, what other training objective teaches the model how two sentences relate?", "gold": ["jointly pretrains text-pair representations"] },
+    { "id": "b6", "paper": "bert", "type": "paraphrase", "question": "Why can't a deep bidirectional model be trained with an ordinary left-to-right language modeling objective?", "gold": ["see itself"] },
+    { "id": "b7", "paper": "bert", "type": "exact", "question": "Which corpora, and how many words, were used for pre-training?", "gold": ["bookscorpus (800m words)"] },
+    { "id": "b8", "paper": "bert", "type": "paraphrase", "question": "When a token is picked for prediction, how often is it swapped for the mask symbol?", "gold": ["token 80% of the time"] },
+
+    { "id": "r1", "paper": "rag", "type": "paraphrase", "question": "How do the two RAG variants differ in how they use retrieved documents while generating?", "gold": ["can predict each target token based on a different document"] },
+    { "id": "r2", "paper": "rag", "type": "exact", "question": "How many parameters does the BART-large generator have?", "gold": ["400m parameters"] },
+    { "id": "r3", "paper": "rag", "type": "exact", "question": "How many documents does the 100-word chunking of the Wikipedia dump produce?", "gold": ["total of 21m documents"] },
+    { "id": "r4", "paper": "rag", "type": "exact", "question": "What approximation does the FAISS MIPS index use for fast retrieval?", "gold": ["hierarchical navigable small world"] },
+    { "id": "r5", "paper": "rag", "type": "paraphrase", "question": "How can the model's world knowledge be updated without retraining it?", "gold": ["index hot-swapping"] },
+    { "id": "r6", "paper": "rag", "type": "paraphrase", "question": "Compared with a plain BART baseline, what is notable about the generated text?", "gold": ["more factual, specific, and diverse than a bart baseline"] },
+    { "id": "r7", "paper": "rag", "type": "exact", "question": "How close does RAG get to state-of-the-art pipeline models on FEVER fact verification?", "gold": ["within 4.3% of state-of-the-art"] },
+    { "id": "r8", "paper": "rag", "type": "paraphrase", "question": "On which open-domain question answering tasks did it achieve the best results?", "gold": ["state of the art on three open domain qa tasks", "new state of the art"] },
+
+    { "id": "d1", "paper": "dpr", "type": "exact", "question": "By how much does the dense retriever beat Lucene-BM25 in top-20 passage retrieval accuracy?", "gold": ["9%-19% absolute"] },
+    { "id": "d2", "paper": "dpr", "type": "paraphrase", "question": "How does training reuse the positive passages of other questions in the same mini-batch?", "gold": ["in-batch negatives assume"] },
+    { "id": "d3", "paper": "dpr", "type": "exact", "question": "How many words long is each Wikipedia passage used as a retrieval unit?", "gold": ["text blocks of 100 words"] },
+    { "id": "d4", "paper": "dpr", "type": "exact", "question": "Which BERT variant is used for the two encoders?", "gold": ["networks (base, uncased)"] },
+    { "id": "d5", "paper": "dpr", "type": "exact", "question": "How many passages are there in the final Wikipedia collection?", "gold": ["21,015,324 passages"] },
+    { "id": "d6", "paper": "dpr", "type": "exact", "question": "What is the dimension d of the question and passage vectors?", "gold": ["so d = 768"] },
+    { "id": "d7", "paper": "dpr", "type": "paraphrase", "question": "How is the similarity between a question and a passage measured?", "gold": ["dot product of their vectors"] },
+    { "id": "d8", "paper": "dpr", "type": "paraphrase", "question": "Which open-source library is used to index the passage vectors for fast search?", "gold": ["faiss is an extremely efficient"] },
+
+    { "id": "s1", "paper": "sbert", "type": "exact", "question": "How long does BERT take to find the most similar pair in a collection of 10,000 sentences?", "gold": ["(~65 hours) with bert"] },
+    { "id": "s2", "paper": "sbert", "type": "paraphrase", "question": "How fast is the same most-similar-pair search with the new model?", "gold": ["about 5 seconds with sbert"] },
+    { "id": "s3", "paper": "sbert", "type": "paraphrase", "question": "What network architecture is used to derive sentence embeddings that can be compared with cosine similarity?", "gold": ["siamese and triplet network structures"] },
+    { "id": "s4", "paper": "sbert", "type": "exact", "question": "How many sentence pairs does MultiNLI contain?", "gold": ["multinli contains 430,000 sentence pairs"] },
+    { "id": "s5", "paper": "sbert", "type": "exact", "question": "How many sentence pairs are in SNLI?", "gold": ["570,000 sentence pairs"] },
+    { "id": "s6", "paper": "sbert", "type": "paraphrase", "question": "How do raw BERT embeddings compare with simply averaging word vectors?", "gold": ["worse than computing average glove embeddings"] },
+    { "id": "s7", "paper": "sbert", "type": "exact", "question": "Which pooling strategy is the default configuration?", "gold": ["the default configuration is mean"] },
+    { "id": "s8", "paper": "sbert", "type": "paraphrase", "question": "Given an anchor, a positive and a negative sentence, which loss is used?", "gold": ["triplet objective"] },
+
+    { "id": "l1", "paper": "lora", "type": "exact", "question": "Compared to GPT-3 175B fine-tuned with Adam, how much does LoRA reduce trainable parameters?", "gold": ["by 10,000 times"] },
+    { "id": "l2", "paper": "lora", "type": "exact", "question": "By how much is the GPU memory requirement reduced?", "gold": ["gpu memory requirement by 3 times"] },
+    { "id": "l3", "paper": "lora", "type": "paraphrase", "question": "Does the method slow down inference the way adapter layers do?", "gold": ["unlike adapters, no additional inference latency"] },
+    { "id": "l4", "paper": "lora", "type": "paraphrase", "question": "What assumption about how weights change during adaptation motivates the method?", "gold": ["leading to our proposed low-rank adaptation"] },
+    { "id": "l5", "paper": "lora", "type": "exact", "question": "How are the matrices A and B initialized?", "gold": ["zero for b"] },
+    { "id": "l6", "paper": "lora", "type": "exact", "question": "How much is the checkpoint size reduced for GPT-3 175B?", "gold": ["350gb to 35mb"] },
+    { "id": "l7", "paper": "lora", "type": "exact", "question": "How much does VRAM consumption during training drop for GPT-3 175B?", "gold": ["1.2tb to 350gb"] },
+    { "id": "l8", "paper": "lora", "type": "paraphrase", "question": "Which attention weight matrices are adapted when only two are chosen?", "gold": ["query and value projection matrices"] }
+  ]
+}

@@ -305,14 +305,18 @@ function openEvidence(answerIdx, n, citeEl) {
   els.drawerQuery.hidden = !a.searchQuery;
 
   els.drawerBody.innerHTML = a.sources.map((s) => {
-    const pct = Math.round(Math.max(0, Math.min(1, s.score)) * 100);
+    // Passages found only by keyword (BM25) search have no cosine score to show.
+    const keywordOnly = s.via === "keyword" || s.score < 0;
+    const pct = keywordOnly ? 0 : Math.round(Math.max(0, Math.min(1, s.score)) * 100);
     const isCited = cited.has(s.n);
     return `
       <article class="evidence ${s.n === focus.n ? "focus" : ""} ${isCited ? "" : "uncited"}" id="ev-${s.n}">
         <div class="ev-head">
           <span class="ev-n">${s.n}</span>
           <span class="ev-paper">${escapeHtml(s.title)}</span>
-          <span class="match" title="Cosine similarity to the search">${pct}%<span class="match-bar"><span style="width:${pct}%"></span></span></span>
+          ${keywordOnly
+            ? `<span class="match" title="Found by keyword search (exact words from your question)">keyword match</span>`
+            : `<span class="match" title="Cosine similarity to the search${s.via === "both" ? "; also found by keyword search" : ""}">${pct}%<span class="match-bar"><span style="width:${pct}%"></span></span></span>`}
         </div>
         <div class="ev-text">${highlight(s.text, a.searchQuery || "")}</div>
         <div class="ev-foot">passage ${s.chunkIndex + 1}${isCited ? "" : " · retrieved, not cited"}</div>

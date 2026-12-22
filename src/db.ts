@@ -1,5 +1,6 @@
 import type { Env, Paper, PaperState } from "./types";
 import { contentKey, paperVectorId, vectorId } from "./types";
+import { deleteChunks } from "./keyword";
 
 /**
  * D1 schema. Applied lazily on the first request of each isolate
@@ -77,6 +78,22 @@ const SCHEMA = [
      key_hash TEXT NOT NULL,
      created_at INTEGER NOT NULL
    )`,
+  // Keyword search (see keyword.ts): one row per passage, plus an FTS5 index kept in sync by
+  // triggers. Passages are only ever inserted or deleted, never updated.
+  `CREATE TABLE IF NOT EXISTS chunks (
+     rowid INTEGER PRIMARY KEY,
+     paper_id TEXT NOT NULL,
+     chunk_index INTEGER NOT NULL,
+     text TEXT NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS chunks_paper ON chunks(paper_id, chunk_index)`,
+  `CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, content='chunks', content_rowid='rowid', tokenize='porter unicode61')`,
+  `CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
+     INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
+   END`,
+  `CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
+     INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+   END`,
 ];
 
 /** Columns added after a table was first created (CREATE IF NOT EXISTS won't add them). */
@@ -85,6 +102,7 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ["chats", "archived_at", "INTEGER"],
   ["chats", "deleted_at", "INTEGER"],
   ["papers", "paper_vec", "INTEGER NOT NULL DEFAULT 0"],
+  ["papers", "fts_chunks", "INTEGER NOT NULL DEFAULT 0"],
   ["sessions", "device", "TEXT"],
   ["sessions", "last_seen", "INTEGER"],
 ];
@@ -122,6 +140,7 @@ type PaperRow = {
   summary: string | null; key_points: string | null; questions: string | null; error: string | null;
   auto_title: number; state: PaperState; archived_at: number | null; deleted_at: number | null;
   paper_vec?: number;
+  fts_chunks?: number;
 };
 
 const parseList = (v: string | null) => {
@@ -145,6 +164,7 @@ function toPaper(r: PaperRow): Paper {
     error: r.error ?? undefined,
     autoTitle: !!r.auto_title,
     paperVec: !!r.paper_vec,
+    ftsChunks: r.fts_chunks ?? 0,
     state: r.state,
     archivedAt: r.archived_at ?? undefined,
     deletedAt: r.deleted_at ?? undefined,
@@ -194,7 +214,7 @@ export async function countPapers(env: Env, userId: string): Promise<Record<Pape
 const COLS: Record<string, string> = {
   title: "title", status: "status", stage: "stage", chunkCount: "chunk_count", wordCount: "word_count",
   summary: "summary", keyPoints: "key_points", questions: "questions", error: "error", autoTitle: "auto_title",
-  state: "state", archivedAt: "archived_at", deletedAt: "deleted_at", paperVec: "paper_vec",
+  state: "state", archivedAt: "archived_at", deletedAt: "deleted_at", paperVec: "paper_vec", ftsChunks: "fts_chunks",
 };
 
 /** Partial update. `undefined` values clear the column (e.g. stage once processing ends). */
@@ -246,6 +266,7 @@ export async function deleteVectors(env: Env, ids: string[], paperId: string): P
 export async function purgePaper(env: Env, p: Pick<Paper, "id" | "chunkCount">): Promise<void> {
   const ids = [...Array.from({ length: p.chunkCount }, (_, i) => vectorId(p.id, i)), paperVectorId(p.id)];
   await deleteVectors(env, ids, p.id);
+  await deleteChunks(env, p.id);
   await env.PAPERS_KV.delete(contentKey(p.id));
   await env.DB.prepare(`DELETE FROM papers WHERE id = ?`).bind(p.id).run();
 }

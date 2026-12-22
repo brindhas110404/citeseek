@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { ChatMessage, Env, Paper, PaperState } from "./types";
 import { contentKey } from "./types";
 import { cleanText, generateId } from "./utils";
+import { type Candidate, normalizeForMatch } from "./keyword";
 import { MODELS, buildMessages, buildSystemPrompt, cleanTitle, embed, looseAi, readAiStream, retrieve, rewriteQuery, indexPaperProfile } from "./rag";
 import { checkDocument } from "./doccheck";
 import { downloadPdf, lookupPaper, pdfFromPage } from "./resolve";
@@ -446,6 +447,50 @@ app.get("/api/debug/search", async (c) => {
   } catch (err: any) {
     return c.json({ error: err.message }, 500);
   }
+});
+
+// POST /api/eval/retrieve { query, paperId? } — every retrieval stage's ranking for one question,
+// for the evaluation page (/eval). Signed-in users, their own papers only, and rate limited
+// because each call runs an embedding and two reranks.
+app.post("/api/eval/retrieve", async (c) => {
+  const user = c.get("user");
+  const wait = await rateLimited(c.env, `ev:${user.id}`, 400, 60 * 60_000);
+  if (wait) return c.json({ error: "Too many evaluation requests. Try again later." }, 429);
+  type EvalBody = { query?: string; paperId?: string | null; gold?: string[]; goldPaperId?: string };
+  const body = await c.req.json<EvalBody>().catch(() => ({} as EvalBody));
+  const query = body.query?.trim().slice(0, 500);
+  if (!query) return c.json({ error: "query is required" }, 400);
+
+  let scope: Paper[];
+  if (body.paperId) {
+    const p = await getPaper(c.env, body.paperId, user.id);
+    if (!p || p.state === "deleted") return c.json({ error: "Paper not found" }, 404);
+    scope = [p];
+  } else {
+    scope = (await listPapers(c.env, user.id, "active")).filter((p) => p.status === "ready");
+  }
+
+  const started = Date.now();
+  const { trace } = await retrieve(c.env, query, scope, user.id, { trace: true });
+  // Optional sanity check: does the answer phrase appear anywhere in the stored paper text?
+  // If not, a miss is a data problem (e.g. PDF extraction changed the wording), not a retrieval one.
+  let goldInPaper: boolean | undefined;
+  const goldPaper = body.goldPaperId || body.paperId;
+  if (Array.isArray(body.gold) && body.gold.length && goldPaper && (await getPaper(c.env, goldPaper, user.id))) {
+    const content = normalizeForMatch((await c.env.PAPERS_KV.get(contentKey(goldPaper))) ?? "");
+    goldInPaper = body.gold.slice(0, 5).some((g) => content.includes(normalizeForMatch(String(g))));
+  }
+  const slim = (list: Candidate[] = []) => list.slice(0, 10).map((s) => ({ paperId: s.paperId, chunkIndex: s.chunkIndex, via: s.via, text: s.text }));
+  return c.json({
+    query,
+    ms: Date.now() - started,
+    goldInPaper,
+    vector: slim(trace?.vector),
+    keyword: slim(trace?.keyword),
+    hybrid: slim(trace?.hybrid),
+    vectorReranked: slim(trace?.vectorReranked),
+    hybridReranked: slim(trace?.hybridReranked),
+  });
 });
 
 // ---------------- Chat ----------------

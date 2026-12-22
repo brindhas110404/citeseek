@@ -1,6 +1,7 @@
 import type { ChatMessage, Env, Paper, SourceRef } from "./types";
 import { paperIndexNs, paperVectorId } from "./types";
 import { parseJsonLoose } from "./utils";
+import { type Candidate, ensureKeywordIndex, fuse, keywordSearch } from "./keyword";
 
 export const MODELS = {
   embed: "@cf/baai/bge-base-en-v1.5",
@@ -73,19 +74,56 @@ export async function indexPaperProfile(env: Env, userId: string, p: Pick<Paper,
 /** Whole-library questions only search passages in this many of the most relevant papers. */
 export const SHORTLIST = 8;
 
-export type Retrieval = { sources: SourceRef[]; shortlist: string[] };
+export type Retrieval = { sources: SourceRef[]; shortlist: string[]; trace?: RetrievalTrace };
+
+/** Every stage's ranking, for the retrieval evaluation (see /eval and docs/EVAL.md). */
+export interface RetrievalTrace {
+  vector: Candidate[];
+  keyword: Candidate[];
+  hybrid: Candidate[];
+  vectorReranked: Candidate[];
+  hybridReranked: Candidate[];
+}
+
+type ScopePaper = Pick<Paper, "id" | "paperVec" | "status" | "ftsChunks">;
+
+/** Cross-encoder rerank; falls back to the incoming order if the model is unavailable. */
+async function rerank(env: Env, query: string, candidates: Candidate[]): Promise<Candidate[]> {
+  if (candidates.length <= KEEP) return candidates;
+  try {
+    const res = await ai(env).run(MODELS.rerank, {
+      query,
+      contexts: candidates.map((c) => ({ text: c.text })),
+      top_k: KEEP,
+    });
+    const ranked: Array<{ id: number; score: number }> = res?.response ?? [];
+    if (ranked.length) return ranked.map((r) => candidates[r.id]).filter(Boolean);
+  } catch (err) {
+    console.warn("Rerank failed, using fused order:", err);
+  }
+  return candidates;
+}
 
 /**
- * Finds the passages that best answer a question.
+ * Finds the passages that best answer a question (hybrid search).
  *
- * Each paper's passages live in their own Vectorize namespace (which also keeps users apart).
- * With a few papers we search them all. With more, we first search the user's *paper index*
- * (one summary vector per paper) to shortlist the most relevant papers, then search passages in
- * just those, so a question costs two searches whether the library holds 10 papers or 1,000.
- * Papers that don't have a summary vector yet are always searched, so nothing is skipped.
- * Finally a cross-encoder reranks the candidates.
+ * 1. Pick papers. Each paper's passages live in their own Vectorize namespace (which also keeps
+ *    users apart). With a few papers we search them all. With more, we first search the user's
+ *    *paper index* (one summary vector per paper) to shortlist the most relevant papers, so a
+ *    question costs the same whether the library holds 10 papers or 1,000. Papers without a
+ *    summary vector yet are always searched, so nothing is skipped.
+ * 2. Search the shortlisted papers two ways at once: vector search (meaning) and BM25 keyword
+ *    search (exact words such as model names, datasets and numbers). See keyword.ts.
+ * 3. Merge the two ranked lists with reciprocal rank fusion.
+ * 4. A cross-encoder reranks the top candidates and the best KEEP go to the LLM.
  */
-export async function retrieve(env: Env, query: string, papers: Pick<Paper, "id" | "paperVec">[], userId: string): Promise<Retrieval> {
+export async function retrieve(
+  env: Env,
+  query: string,
+  papers: ScopePaper[],
+  userId: string,
+  opts: { trace?: boolean } = {}
+): Promise<Retrieval> {
   if (papers.length === 0) return { sources: [], shortlist: [] };
   const [vector] = await embed(env, [query]);
 
@@ -102,17 +140,23 @@ export async function retrieve(env: Env, query: string, papers: Pick<Paper, "id"
     if (!shortlist.length) shortlist = papers.slice(0, SHORTLIST).map((p) => p.id);
   }
 
+  // Papers uploaded before keyword search existed get their keyword index built on first use.
+  const listed = new Set(shortlist);
+  await ensureKeywordIndex(env, papers.filter((p) => listed.has(p.id)));
+
   const perPaper = shortlist.length === 1 ? CANDIDATES : Math.max(5, Math.ceil(CANDIDATES / shortlist.length) + 3);
-  const results = await Promise.all(
-    shortlist.map((ns) => env.VECTORIZE.query(vector, { topK: perPaper, returnMetadata: "all", namespace: ns }).catch(() => ({ matches: [] as VectorizeMatch[] })))
-  );
+  const [results, keyword] = await Promise.all([
+    Promise.all(
+      shortlist.map((ns) => env.VECTORIZE.query(vector, { topK: perPaper, returnMetadata: "all", namespace: ns }).catch(() => ({ matches: [] as VectorizeMatch[] })))
+    ),
+    keywordSearch(env, query, shortlist, CANDIDATES).catch((err) => {
+      console.warn("Keyword search failed, using vector search only:", err);
+      return [] as Candidate[];
+    }),
+  ]);
   const matches = results.flatMap((r) => r.matches).sort((a, b) => b.score - a.score).slice(0, CANDIDATES);
 
-  console.log(
-    `[retrieve] query="${query.slice(0, 80)}" papers=${papers.length} searched=${shortlist.length} matches=${matches.length} top=${matches[0]?.score?.toFixed(3) ?? "none"}`
-  );
-
-  const candidates = matches
+  const vectorHits: Candidate[] = matches
     .filter((m) => m.score >= MIN_SCORE && m.metadata?.text)
     .map((m) => {
       const meta = m.metadata as Record<string, string>;
@@ -122,28 +166,31 @@ export async function retrieve(env: Env, query: string, papers: Pick<Paper, "id"
         chunkIndex: Number(meta.chunkIndex ?? 0),
         score: m.score,
         text: meta.text,
+        via: "vector" as const,
       };
     });
 
-  if (candidates.length === 0) return { sources: [], shortlist };
+  const hybrid = fuse([vectorHits, keyword]).slice(0, CANDIDATES);
+  console.log(
+    `[retrieve] query="${query.slice(0, 80)}" papers=${papers.length} searched=${shortlist.length} vector=${vectorHits.length} keyword=${keyword.length} fused=${hybrid.length} top=${matches[0]?.score?.toFixed(3) ?? "none"}`
+  );
+  if (hybrid.length === 0) return { sources: [], shortlist };
 
-  // Rerank with a cross-encoder; fall back to vector order if it's unavailable.
-  let ordered = candidates;
-  if (candidates.length > KEEP) {
-    try {
-      const res = await ai(env).run(MODELS.rerank, {
-        query,
-        contexts: candidates.map((c) => ({ text: c.text })),
-        top_k: KEEP,
-      });
-      const ranked: Array<{ id: number; score: number }> = res?.response ?? [];
-      if (ranked.length) ordered = ranked.map((r) => candidates[r.id]).filter(Boolean);
-    } catch (err) {
-      console.warn("Rerank failed, using vector order:", err);
-    }
-  }
+  const ordered = await rerank(env, query, hybrid);
+  const sources = ordered.slice(0, KEEP).map((c, i) => ({ n: i + 1, ...c }));
 
-  return { sources: ordered.slice(0, KEEP).map((c, i) => ({ n: i + 1, ...c })), shortlist };
+  if (!opts.trace) return { sources, shortlist };
+  return {
+    sources,
+    shortlist,
+    trace: {
+      vector: vectorHits,
+      keyword,
+      hybrid,
+      vectorReranked: (await rerank(env, query, vectorHits)).slice(0, KEEP),
+      hybridReranked: ordered.slice(0, KEEP),
+    },
+  };
 }
 
 export function buildSystemPrompt(sources: SourceRef[], overviews: Paper[]): string {

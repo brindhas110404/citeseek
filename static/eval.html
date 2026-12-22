@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CiteSeek · Retrieval evaluation</title>
+  <meta name="robots" content="noindex" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232E5A43'/%3E%3Ccircle cx='14' cy='14' r='6.5' fill='none' stroke='%23F3EDE0' stroke-width='2.6'/%3E%3Cpath d='M19 19l6 6' stroke='%23D9A877' stroke-width='2.8' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+  <style>
+    :root { --green: #2e5a43; --cream: #f6f1e7; --ink: #1f2a24; --muted: #6b7569; --line: #ddd5c4; --good: #2e7d4f; --bad: #b5473a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--cream); color: var(--ink); font: 15px/1.5 Inter, system-ui, sans-serif; }
+    main { max-width: 1060px; margin: 0 auto; padding: 32px 20px 80px; }
+    h1 { font-family: Fraunces, Georgia, serif; font-size: 30px; margin: 0 0 4px; color: var(--green); }
+    h2 { font-family: Fraunces, Georgia, serif; font-size: 20px; margin: 28px 0 8px; }
+    p.lead { color: var(--muted); margin: 0 0 18px; max-width: 760px; }
+    a { color: var(--green); }
+    .card { background: #fffdf8; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 12px 0; }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    th, td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .03em; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .ok { color: var(--good); font-weight: 600; }
+    .no { color: var(--bad); font-weight: 600; }
+    .muted { color: var(--muted); }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    button { font: inherit; border: 0; border-radius: 9px; padding: 9px 16px; background: var(--green); color: #fff; font-weight: 600; cursor: pointer; }
+    button.ghost { background: transparent; color: var(--green); border: 1px solid var(--green); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+    .bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; flex: 1; min-width: 180px; }
+    .bar > span { display: block; height: 100%; width: 0; background: var(--green); transition: width .2s; }
+    .best { background: #e7f1ea; }
+    code, .mono { font-family: "JetBrains Mono", monospace; font-size: 12.5px; }
+    .rank { display: inline-block; min-width: 26px; text-align: center; border-radius: 6px; padding: 0 4px; font-family: "JetBrains Mono", monospace; font-size: 12.5px; }
+    .r1 { background: #d6ecdc; } .r5 { background: #eef3df; } .rx { background: #f6dcd7; }
+    details summary { cursor: pointer; color: var(--green); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Retrieval evaluation</h1>
+  <p class="lead">Measures how often CiteSeek's search puts the passage that answers a question into the top results, for 40 fixed questions over 5 public papers. It compares vector search, BM25 keyword search, the hybrid of both, and each with the reranker. Only your own library is used.</p>
+
+  <div id="signin" class="card" hidden>You need to be signed in. <a href="/">Open CiteSeek and sign in</a>, then come back to this page.</div>
+
+  <section id="setup" hidden>
+    <h2>1. Papers in your library</h2>
+    <div class="card">
+      <table id="papers"><thead><tr><th>Paper</th><th>arXiv</th><th>Status</th></tr></thead><tbody></tbody></table>
+      <p class="muted" id="papersNote" style="margin:10px 0 0">Missing papers: open CiteSeek, search the title on the globe and click <b>Add to my library</b>, or upload the arXiv PDF. Wait until each one says ready, then reload this page.</p>
+    </div>
+
+    <h2>2. Run</h2>
+    <div class="card">
+      <div class="row">
+        <label>Scope <select id="scope">
+          <option value="paper">Each question searches its own paper</option>
+          <option value="library">Each question searches the whole library</option>
+        </select></label>
+        <button id="run">Run evaluation</button>
+        <div class="bar"><span id="progress"></span></div>
+        <span id="status" class="muted"></span>
+      </div>
+      <p class="muted" style="margin:10px 0 0">About 40 requests; usually 1 to 3 minutes. Each request runs one embedding and two reranks on Workers AI.</p>
+    </div>
+  </section>
+
+  <section id="results" hidden>
+    <h2>3. Results</h2>
+    <div class="card">
+      <table id="summary"></table>
+      <p class="muted" style="margin:10px 0 0" id="summaryNote"></p>
+      <div class="row" style="margin-top:12px">
+        <button id="copyMd" class="ghost">Copy results as Markdown</button>
+        <button id="download" class="ghost">Download JSON</button>
+        <span id="copied" class="muted"></span>
+      </div>
+    </div>
+    <details class="card"><summary>Per-question ranks</summary>
+      <p class="muted">Rank of the first passage that contains the answer phrase (1 = top). <span class="rank rx">-</span> = not in the top 10.</p>
+      <table id="detail"></table>
+    </details>
+  </section>
+</main>
+<script src="/js/eval-page.js"></script>
+</body>
+</html>

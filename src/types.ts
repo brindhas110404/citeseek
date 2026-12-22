@@ -50,6 +50,8 @@ export interface Paper {
   autoTitle?: boolean;
   /** True once the paper's summary vector is in the user's paper index (see rag.ts). */
   paperVec?: boolean;
+  /** Passages in the keyword (BM25) index; 0 until indexed (see keyword.ts). */
+  ftsChunks?: number;
   state?: PaperState;
   archivedAt?: number;
   deletedAt?: number;
@@ -65,6 +67,8 @@ export interface SourceRef {
   chunkIndex: number;
   score: number;
   text: string;
+  /** Which search found it. Missing on answers saved before hybrid search existed. */
+  via?: "vector" | "keyword" | "both";
 }
 
 export interface ChatMessage {

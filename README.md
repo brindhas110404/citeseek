@@ -26,7 +26,9 @@ Built entirely on Cloudflare's developer platform: Workers AI, Vectorize, Workfl
 | **Title detection** | Leave the title blank and CiteSeek reads the real title from the paper instead of showing `1706.03762v7.pdf`. Click a title in the brief to rename it. | PDF metadata as a hint, confirmed by Llama 3.3 from the first page |
 | **Scoped search** | Ask one paper or your whole library. | One Vectorize namespace per paper |
 | **Follow-up understanding** | "How long did *it* train?" is rewritten into a standalone query before searching. | Llama 3.1 8B query rewriting |
-| **Reranking** | 20 candidates retrieved, top 6 kept by a cross-encoder. | `@cf/baai/bge-reranker-base` |
+| **Hybrid search** | Each question runs vector search (meaning) and BM25 keyword search (exact words such as model names, datasets and numbers) at once; the two ranked lists are merged with reciprocal rank fusion. | Vectorize + SQLite FTS5 in D1 (`src/keyword.ts`) |
+| **Reranking** | The top 20 fused candidates are reranked by a cross-encoder, and the best 6 go to the LLM. | `@cf/baai/bge-reranker-base` |
+| **Retrieval evaluation** | 40 fixed questions over 5 public papers, scored for vector, BM25, hybrid, and each with the reranker. Run it at `/eval.html` while signed in. | `static/eval/cases.json`, [docs/EVAL.md](docs/EVAL.md) |
 | **Token-aware chunking** | ~350-token, sentence-respecting chunks with overlap. | `src/utils.ts` |
 | **Broad questions work** | "What is this paper about?" uses the stored brief as context. | Overviews injected into the system prompt |
 | **Persistent chat** | Reload the page and the conversation (and its citations) is still there. | Durable Object with SQLite |
@@ -42,15 +44,38 @@ Built entirely on Cloudflare's developer platform: Workers AI, Vectorize, Workfl
                                    Workflow: PaperIngestionWorkflow
                                    ├─ chunk (token-aware)
                                    ├─ embed (BGE, 768-d) → Vectorize [namespace = paper]
+                                   ├─ same passages → D1 FTS5 keyword index (BM25)
                                    ├─ summarize (Llama 3.3) → brief + suggested questions
                                    └─ mark ready
  Question ──────────── POST /api/chat ──►  1. history       ← Durable Object (SQLite)
                                            2. rewrite query ← Llama 3.1 8B
-                                           3. retrieve      ← Vectorize top-20
+                                           3. retrieve      ← Vectorize top-20 + BM25 top-20 (parallel)
+                                              fuse          ← reciprocal rank fusion → top-20
                                            4. rerank        ← BGE reranker → top-6
                                            5. answer        ← Llama 3.3 70B (streamed)
  ◄──────── SSE: meta (sources) · token · token · … · done
 ```
+
+## How retrieval evolved
+
+Search was built in layers. Each new layer was added because the one before it had a weakness, and the last step was proved with measured numbers rather than assumed.
+
+**Version 1: vector search + reranker.** Each passage and each question is turned into a 768-number embedding (`@cf/baai/bge-base-en-v1.5`). Vectorize finds the passages whose embeddings are closest to the question by **cosine similarity** (the angle between the two vectors; passages below 0.3 are dropped). A cross-encoder reranker (`@cf/baai/bge-reranker-base`) then re-sorts the candidates, and the best 6 go to the LLM.
+
+**The weakness.** Embeddings capture meaning, not exact characters. Questions about a specific number, dataset or model name ("test F1 on SQuAD v1.1", "21,015,324 passages") often came back with passages that were *about* the right topic but did not contain the fact.
+
+**Measuring it.** A fixed test set of 40 questions over 5 public papers (`static/eval/cases.json`, run at `/eval.html`) checks whether the passage containing the answer reaches the LLM's 6 passages. Version 1 managed **78%** when searching one paper and only **53%** across the whole library, and just 52% on exact-fact questions there.
+
+**Version 2: + BM25 keyword search (hybrid).** A second search now runs in parallel: BM25 over SQLite FTS5 in D1, which matches exact words and numbers. The two ranked lists are merged with reciprocal rank fusion (only ranks matter, so cosine scores and BM25 scores never need to be compared), and the reranker picks the best 6 from the combined pool.
+
+![Recall@6 before and after hybrid search: 78% to 93% in one paper, 53% to 88% across the library, 52% to 96% on exact-fact questions](docs/retrieval-before-after.svg)
+
+| | One paper | Whole library | Exact-fact questions (library) |
+|---|---|---|---|
+| Version 1: vector + reranker | 78% | 53% | 52% |
+| Version 2: vector + BM25 + reranker | **93%** | **88%** | **96%** |
+
+Recall@6 on 40 questions, measured 2026-12-21 against the live models. Full results, per-question ranks and limits are in [docs/EVAL.md](docs/EVAL.md).
 
 ## Getting started
 
@@ -188,6 +213,7 @@ All routes except `/api/auth/*`, `/api/atlas/lookup` and `/api/log` require a si
 | `GET` | `/api/chats?state=active\|archived\|deleted` | Your conversations in a section, each with its paper's title |
 | `PATCH` | `/api/chat/:sessionId` | `{ state }` to archive, unarchive or restore a conversation |
 | `POST` | `/api/chat` | `{ message, sessionId?, paperId? }` → SSE stream (`meta`, `token`, `done`, `error`) |
+| `POST` | `/api/eval/retrieve` | `{ query, paperId?, gold?, goldPaperId? }` → every retrieval stage's top passages, for the evaluation page (own papers only, rate limited) |
 | `GET` | `/api/chat/:sessionId` | Conversation history including cited passages |
 | `GET` | `/api/atlas/lookup?title=` | Finds a free PDF and abstract for a globe paper (public) |
 | `GET` | `/api/atlas/pdf?url=` | Fetches a globe paper's PDF from an allowlisted host |
@@ -199,7 +225,8 @@ All routes except `/api/auth/*`, `/api/atlas/lookup` and `/api/log` require a si
 ```
 src/
   index.ts         API routes, streaming chat endpoint, account routes, error logging, cron entry
-  rag.ts           embeddings, query rewriting, two-stage retrieval + reranking, prompts
+  rag.ts           embeddings, query rewriting, two-stage hybrid retrieval + reranking, prompts
+  keyword.ts       BM25 keyword index (D1 FTS5), query building, reciprocal rank fusion
   workflow.ts      durable ingestion pipeline (chunk → embed → summarize → paper index)
   chat-session.ts  Durable Object: conversation memory in SQLite
   chats.ts         conversation helpers shared by routes and cleanup
@@ -228,10 +255,10 @@ test/mock-*.ts|mjs offline fakes for Workers AI, Vectorize and the atlas sources
 
 ```bash
 npx playwright install chromium   # once per machine
-npm test                          # 19 end-to-end tests, fully offline (about 2 minutes)
+npm test                          # 23 end-to-end tests, fully offline (about 2 minutes)
 ```
 
-The tests start the app in offline mode (`test/wrangler.mock.toml`: Workers AI and Vectorize are faked, rate limits are relaxed) and drive a real browser through sign-up, password resets, uploads and the paper check, asking questions and opening citations, whole-library search, archive and Recently deleted, devices, data export, account deletion, the globe (if an atlas is built), PDF column handling and the cleanup job.
+The tests start the app in offline mode (`test/wrangler.mock.toml`: Workers AI and Vectorize are faked, rate limits are relaxed) and drive a real browser through sign-up, password resets, uploads and the paper check, asking questions and opening citations, whole-library search, archive and Recently deleted, devices, data export, account deletion, the globe (if an atlas is built), PDF column handling, hybrid search (keyword matches, per-user isolation, the evaluation page) and the cleanup job.
 
 ## Design decisions
 
@@ -239,6 +266,8 @@ The tests start the app in offline mode (`test/wrangler.mock.toml`: Workers AI a
 - **PDFs read like a person would.** Two-column pages are detected from text positions and read column by column; running headers, footers and page numbers are dropped; hyphenated words are rejoined; scanned PDFs are recognized with OCR (loaded only when needed).
 - **The globe loads in pieces.** Visitors download one ~3 MB file; titles come in 2,000-title chunks when hovered, and search loads only the word-index pieces for the words typed.
 - **Observability and cleanup.** Server errors and browser errors are logged as structured events (Workers Logs). A daily cron job empties expired trash for every user (not just those who visit), clears old sessions and links, and retries any passages Vectorize refused to delete.
+
+- **Hybrid search, measured.** Vector search finds passages that mean the same thing as a question but can miss exact strings such as "SQuAD v1.1" or "21M documents"; BM25 finds those. Both run in parallel and are merged with reciprocal rank fusion (only ranks matter, so cosine scores and BM25 scores never have to be compared). Whether it helps is measured, not assumed: on 40 fixed questions, the answer passage reaches the LLM's top 6 for 93% of questions versus 78% with vector search + reranker alone (88% vs 53% when searching the whole library). Details in [docs/EVAL.md](docs/EVAL.md). Papers added before keyword search existed are indexed the first time they are searched.
 
 - **Workflows for ingestion.** Embedding a long paper is many API calls. Each batch is a checkpointed `step.do()`, so a failure at batch 7 resumes at batch 7 instead of starting over.
 - **Namespaces instead of metadata filters.** Vectorize namespaces scope a search to one paper without needing a metadata index created ahead of time.

@@ -4,6 +4,7 @@ import { contentKey, vectorId } from "./types";
 import { updatePaper } from "./db";
 import { chunkText } from "./utils";
 import { embed, indexPaperProfile, summarizePaper } from "./rag";
+import { indexChunks } from "./keyword";
 
 const RETRY = { retries: { limit: 3, delay: "5 seconds" as const, backoff: "exponential" as const } };
 const BATCH = 10;
@@ -12,7 +13,8 @@ const BATCH = 10;
  * PaperIngestionWorkflow — durable, resumable ingestion.
  *
  *  1. chunk      token-aware, sentence-respecting chunks (deterministic, so recomputed on replay)
- *  2. embed+index per batch: BGE embeddings -> Vectorize, namespaced by paper for scoped search
+ *  2. embed+index per batch: BGE embeddings -> Vectorize, namespaced by paper for scoped search,
+ *                 and the same passages -> the keyword (BM25) index in D1
  *  3. summarize  Llama 3.3 writes a summary, key points and starter questions
  *  4. wait       poll until Vectorize has applied the writes (it indexes asynchronously)
  *  5. finalize   mark the paper ready
@@ -46,6 +48,7 @@ export class PaperIngestionWorkflow extends WorkflowEntrypoint<Env, PaperIngesti
               metadata: { paperId, title, chunkIndex: String(b * BATCH + j), text },
             }))
           );
+          await indexChunks(this.env, paperId, b * BATCH, slice);
           await this.updateMeta(paperId, { stage: `Indexing ${b + 1}/${batches}` });
           return { indexed: slice.length };
         });
@@ -98,6 +101,7 @@ export class PaperIngestionWorkflow extends WorkflowEntrypoint<Env, PaperIngesti
           stage: undefined,
           paperVec: profiled,
           chunkCount: chunks.length,
+          ftsChunks: chunks.length,
         });
         return { status: "ready" };
       });
