@@ -1,5 +1,7 @@
 # CiteSeek
 
+[![tests](https://github.com/brindhas110404/citeseek/actions/workflows/tests.yml/badge.svg)](https://github.com/brindhas110404/citeseek/actions/workflows/tests.yml)
+
 **Answers from your research papers, with receipts.**
 
 **Live demo:** https://citeseek.brindhas110404.workers.dev
@@ -259,6 +261,8 @@ npm test                          # 23 end-to-end tests, fully offline (about 2 
 ```
 
 The tests start the app in offline mode (`test/wrangler.mock.toml`: Workers AI and Vectorize are faked, rate limits are relaxed) and drive a real browser through sign-up, password resets, uploads and the paper check, asking questions and opening citations, whole-library search, archive and Recently deleted, devices, data export, account deletion, the globe (if an atlas is built), PDF column handling, hybrid search (keyword matches, per-user isolation, the evaluation page) and the cleanup job.
+
+GitHub Actions runs the type check and these tests on every push (the badge at the top). The 3 globe tests skip themselves there, because the paper atlas is built locally and not committed.
 
 ## Design decisions
 
