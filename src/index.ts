@@ -10,6 +10,7 @@ import { clientIp, rateLimited } from "./guard";
 import { ensureSchema } from "./db";
 import { chatStub, eraseChats } from "./chats";
 import { runMaintenance } from "./maintenance";
+import { mcpNotAllowed, mcpPost, mcpTokenCreate, mcpTokenRevoke, mcpTokenStatus } from "./mcp";
 import { checkResetToken, forgotPassword, resendVerification, resetWithLink, updateEmail, verifyEmail } from "./email";
 import { type AppEnv, authConfig, checkPassword, login, logout, me, regenerateRecoveryKey, requireUser, resetPassword, signup } from "./auth";
 import { deleteCookie } from "hono/cookie";
@@ -110,6 +111,12 @@ app.post("/api/log", async (c) => {
   return c.body(null, 204);
 });
 
+// ---------------- MCP server (src/mcp.ts) ----------------
+// AI assistants search the user's library here, with a personal access token instead of a cookie.
+app.post("/mcp", mcpPost);
+app.get("/mcp", mcpNotAllowed);
+app.delete("/mcp", mcpNotAllowed);
+
 // Everything else under /api needs a signed-in user.
 app.use("/api/*", async (c, next) => {
   if (c.req.path === "/api/log" || c.req.path.startsWith("/api/auth/") || c.req.path === "/api/atlas/embed" || c.req.path === "/api/atlas/name" || c.req.path === "/api/atlas/lookup") return next();
@@ -121,6 +128,9 @@ app.use("/api/*", async (c, next) => {
 
 // POST /api/papers — upload (multipart: text|file, title, titleHint, filename)
 app.post("/api/account/recovery-key", regenerateRecoveryKey);
+app.get("/api/account/mcp-token", mcpTokenStatus);
+app.post("/api/account/mcp-token", mcpTokenCreate);
+app.delete("/api/account/mcp-token", mcpTokenRevoke);
 app.post("/api/account/email", updateEmail);
 app.post("/api/account/email/resend", resendVerification);
 
@@ -213,6 +223,7 @@ app.post("/api/account/delete", async (c) => {
     env.DB.prepare(`DELETE FROM user_emails WHERE user_id = ?`).bind(user.id),
     env.DB.prepare(`DELETE FROM email_tokens WHERE user_id = ?`).bind(user.id),
     env.DB.prepare(`DELETE FROM recovery_keys WHERE user_id = ?`).bind(user.id),
+    env.DB.prepare(`DELETE FROM mcp_tokens WHERE user_id = ?`).bind(user.id),
     env.DB.prepare(`DELETE FROM auth_attempts WHERE key = ?`).bind(`u:${user.username.toLowerCase()}`),
     env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(user.id),
     env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(user.id),

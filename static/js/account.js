@@ -307,7 +307,50 @@ function openAccount() {
   els.acctDev.hidden = true;
   els.acctModal.hidden = false;
   loadDevices();
+  loadMcp();
 }
+
+// --- Connect an AI assistant (MCP access token) ---
+const mcpEl = (id) => document.getElementById(id);
+function showMcpStatus(s) {
+  mcpEl("mcpBadge").textContent = s.hasToken ? "On" : "Off";
+  mcpEl("mcpBadge").className = `badge ${s.hasToken ? "ok" : ""}`;
+  mcpEl("mcpText").textContent = s.hasToken
+    ? `Token created ${timeAgo(s.createdAt)}${s.lastUsed ? ` · last used ${timeAgo(s.lastUsed)}` : " · not used yet"}. Lost it? Make a new one.`
+    : "Let Claude, Cursor or another MCP client search your papers and cite them.";
+  mcpEl("mcpCreate").textContent = s.hasToken ? "Create new token" : "Create token";
+  mcpEl("mcpRevoke").hidden = !s.hasToken;
+}
+async function loadMcp() {
+  mcpEl("mcpBox").hidden = true;
+  try { showMcpStatus(await (await fetch("/api/account/mcp-token")).json()); } catch {}
+}
+mcpEl("mcpCreate").addEventListener("click", async () => {
+  const btn = mcpEl("mcpCreate");
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/account/mcp-token", { method: "POST" });
+    const { token, endpoint } = await r.json();
+    if (!r.ok || !token) throw new Error();
+    mcpEl("mcpToken").textContent = token;
+    mcpEl("mcpSnippet").textContent = `claude mcp add --transport http citeseek ${endpoint} --header "Authorization: Bearer ${token}"`;
+    mcpEl("mcpBox").hidden = false;
+    showMcpStatus({ hasToken: true, createdAt: Date.now(), lastUsed: null });
+  } catch { toast("Couldn't create a token. Try again.", "error"); }
+  finally { btn.disabled = false; }
+});
+mcpEl("mcpCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(mcpEl("mcpToken").textContent); toast("Token copied.", "success"); }
+  catch { toast("Copy didn't work. Select the token and copy it by hand.", "error"); }
+});
+mcpEl("mcpRevoke").addEventListener("click", async () => {
+  mcpEl("mcpRevoke").disabled = true;
+  try {
+    await fetch("/api/account/mcp-token", { method: "DELETE" });
+    toast("MCP access is off. The old token no longer works.", "success");
+    loadMcp();
+  } finally { mcpEl("mcpRevoke").disabled = false; }
+});
 
 // --- Signed-in devices ---
 async function loadDevices() {

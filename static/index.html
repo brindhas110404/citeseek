@@ -294,6 +294,23 @@
         </div>
         <div class="acct-actions"><button type="button" class="btn btn-ghost" id="acctKeyBtn">Create key</button></div>
       </section>
+      <h3 class="acct-h">Connect an AI assistant</h3>
+      <section class="acct-row" id="mcpRow">
+        <div class="acct-head">
+          <div><strong>MCP access</strong><span class="acct-val" id="mcpText">Let Claude, Cursor or another MCP client search your papers and cite them.</span></div>
+          <span class="badge" id="mcpBadge">Off</span>
+        </div>
+        <div class="mcp-box" id="mcpBox" hidden>
+          <p>Your token is shown only once. Copy it now and keep it private: anyone with it can search your papers.</p>
+          <div class="mcp-token"><code id="mcpToken"></code><button type="button" class="btn btn-ghost" id="mcpCopy">Copy</button></div>
+          <p>For example, with Claude Code:</p>
+          <pre id="mcpSnippet"></pre>
+        </div>
+        <div class="acct-actions">
+          <button type="button" class="btn btn-ghost" id="mcpCreate">Create token</button>
+          <button type="button" class="btn btn-ghost danger" id="mcpRevoke" hidden>Turn off</button>
+        </div>
+      </section>
       <h3 class="acct-h">Signed-in devices</h3>
       <section class="acct-row">
         <ul class="device-list" id="deviceList"><li class="muted">Loading…</li></ul>

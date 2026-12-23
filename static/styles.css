@@ -918,3 +918,10 @@ body.drop-anywhere::after {
 .atlas-results button:focus-visible, .atlas-legend .legend-row:focus-visible, .atlas-legend .legend-toggle:focus-visible { outline: 2px solid var(--clay-light); outline-offset: 1px; }
 .court-keys { font-size: 12px; opacity: .65; margin-right: 6px; }
 @media (hover: none) { .court-keys { display: none; } }
+
+/* Account → Connect an AI assistant (MCP token, shown once) */
+.mcp-box { margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--sand-100); font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+.mcp-box p { margin: 0 0 6px; }
+.mcp-token { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.mcp-token code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; padding: 6px 8px; border-radius: 8px; background: #fff; border: 1px solid var(--sand-200, #e6dfd3); }
+.mcp-box pre { margin: 0; padding: 8px; border-radius: 8px; background: #fff; border: 1px solid var(--sand-200, #e6dfd3); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }

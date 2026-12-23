@@ -80,6 +80,13 @@ const SCHEMA = [
    )`,
   // Keyword search (see keyword.ts): one row per passage, plus an FTS5 index kept in sync by
   // triggers. Passages are only ever inserted or deleted, never updated.
+  // Personal access tokens for the MCP server (src/mcp.ts): one per user, stored as a SHA-256 hash.
+  `CREATE TABLE IF NOT EXISTS mcp_tokens (
+    user_id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    last_used INTEGER
+  )`,
   `CREATE TABLE IF NOT EXISTS chunks (
      rowid INTEGER PRIMARY KEY,
      paper_id TEXT NOT NULL,

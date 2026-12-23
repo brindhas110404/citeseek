@@ -38,6 +38,7 @@ Built entirely on Cloudflare's developer platform: Workers AI, Vectorize, Workfl
 | **Token-aware chunking** | ~350-token, sentence-respecting chunks with overlap. | `src/utils.ts` |
 | **Broad questions work** | "What is this paper about?" uses the stored brief as context. | Overviews injected into the system prompt |
 | **Persistent chat** | Reload the page and the conversation (and its citations) is still there. | Durable Object with SQLite |
+| **Use it from Claude or Cursor (MCP)** | Connect an AI assistant to your library: it can list your papers, search them and read each paper's brief, then answer with citations to your passages. Turn it on with a personal access token from the Account panel. | MCP server at `/mcp` (`src/mcp.ts`), Streamable HTTP, token stored as a SHA-256 hash |
 
 ## Architecture
 
@@ -82,6 +83,42 @@ Search was built in layers. Each new layer was added because the one before it h
 | Version 2: vector + BM25 + reranker | **93%** | **88%** | **96%** |
 
 Recall@6 on 40 questions, measured 2026-12-21 against the live models. Full results, per-question ranks and limits are in [docs/EVAL.md](docs/EVAL.md).
+
+## Using your library from an AI assistant (MCP)
+
+**What we had.** CiteSeek's search only worked inside its own web app. Someone writing in Claude, or coding in Cursor, who wanted a fact from their papers had to switch tabs, ask CiteSeek, and paste the answer back.
+
+**What was missing.** AI assistants now reach outside tools through the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). Without an MCP server, the library was invisible to them.
+
+**What was added.** CiteSeek is now an MCP server too. The same Worker answers MCP requests at `/mcp`, so the assistant uses the exact search the app uses (vector + BM25, fused, then reranked) on the same private library.
+
+| Tool | What it returns |
+|---|---|
+| `search_papers` | Up to 6 numbered passages for a question, each with its paper title, across the library or one paper |
+| `list_papers` | The papers that are ready to search, with their ids |
+| `get_paper` | One paper's summary and key points |
+
+**Connect it.** Open **Account → Connect an AI assistant → Create token** (the token is shown once). Then, for example:
+
+```bash
+# Claude Code
+claude mcp add --transport http citeseek https://citeseek.brindhas110404.workers.dev/mcp \
+  --header "Authorization: Bearer csk_..."
+```
+
+```json
+// Cursor (~/.cursor/mcp.json)
+{ "mcpServers": { "citeseek": { "url": "https://citeseek.brindhas110404.workers.dev/mcp",
+  "headers": { "Authorization": "Bearer csk_..." } } } }
+```
+
+Clients that only launch local servers (such as Claude Desktop's config file) can reach it through `npx mcp-remote https://citeseek.brindhas110404.workers.dev/mcp --header "Authorization: Bearer csk_..."`.
+
+**Design choices.**
+- **Passages, not answers.** The tools return the cited text and let the assistant's own model write the answer. A search costs one embedding and a rerank, with no chat-model call, and the assistant decides how to use the evidence.
+- **Stateless.** Every request is one JSON-RPC message with a JSON reply (Streamable HTTP without a server-sent event stream), so there are no sessions to keep and any Worker instance can answer.
+- **Private by default.** A token belongs to one user and only reaches that user's papers. Only its SHA-256 hash is stored; making a new token replaces the old one, and **Turn off** disables it at once. The tools are read-only, and searches are capped at 300 an hour per user.
+- **Tested.** 4 end-to-end tests cover refusing missing or wrong tokens, the handshake and tool list, searching with citations, one user's token never seeing another user's papers, token replacement and revocation, and the Account panel. Removing the ownership check makes the isolation test fail.
 
 ## Getting started
 
@@ -190,10 +227,12 @@ Settings in `.dev.vars` only apply locally. The deployed app reads them as Cloud
 
 ## API
 
-All routes except `/api/auth/*`, `/api/atlas/lookup` and `/api/log` require a signed-in session cookie.
+All routes except `/api/auth/*`, `/api/atlas/lookup`, `/api/log` and `/mcp` require a signed-in session cookie. `/mcp` takes a personal access token instead.
 
 | Method | Path | Description |
 |---|---|---|
+| `POST` | `/mcp` | MCP server (JSON-RPC 2.0, Streamable HTTP). Needs `Authorization: Bearer csk_...`. Tools: `search_papers`, `list_papers`, `get_paper` |
+| `GET` / `POST` / `DELETE` | `/api/account/mcp-token` | MCP access: status / create a new token (shown once, replaces the old one) / turn off |
 | `POST` | `/api/auth/signup` | `{ username, password }` → creates an account and signs in |
 | `POST` | `/api/auth/login` | `{ username, password }` → signs in |
 | `POST` | `/api/auth/reset` | `{ username, recoveryKey, password }` → sets a new password, returns a new recovery key |
@@ -231,6 +270,7 @@ All routes except `/api/auth/*`, `/api/atlas/lookup` and `/api/log` require a si
 ```
 src/
   index.ts         API routes, streaming chat endpoint, account routes, error logging, cron entry
+  mcp.ts           MCP server for AI assistants (tools, JSON-RPC, access tokens)
   rag.ts           embeddings, query rewriting, two-stage hybrid retrieval + reranking, prompts
   keyword.ts       BM25 keyword index (D1 FTS5), query building, reciprocal rank fusion
   workflow.ts      durable ingestion pipeline (chunk → embed → summarize → paper index)
@@ -261,10 +301,10 @@ test/mock-*.ts|mjs offline fakes for Workers AI, Vectorize and the atlas sources
 
 ```bash
 npx playwright install chromium   # once per machine
-npm test                          # 23 end-to-end tests, fully offline (about 2 minutes)
+npm test                          # 27 end-to-end tests, fully offline (about 2 minutes)
 ```
 
-The tests start the app in offline mode (`test/wrangler.mock.toml`: Workers AI and Vectorize are faked, rate limits are relaxed) and drive a real browser through sign-up, password resets, uploads and the paper check, asking questions and opening citations, whole-library search, archive and Recently deleted, devices, data export, account deletion, the globe (if an atlas is built), PDF column handling, hybrid search (keyword matches, per-user isolation, the evaluation page) and the cleanup job.
+The tests start the app in offline mode (`test/wrangler.mock.toml`: Workers AI and Vectorize are faked, rate limits are relaxed) and drive a real browser through sign-up, password resets, uploads and the paper check, asking questions and opening citations, whole-library search, archive and Recently deleted, devices, data export, account deletion, the globe (if an atlas is built), PDF column handling, hybrid search (keyword matches, per-user isolation, the evaluation page), the MCP server (tokens, tools, per-user isolation) and the cleanup job.
 
 GitHub Actions runs the type check and these tests on every push (the badge at the top). The 3 globe tests skip themselves there, because the paper atlas is built locally and not committed.
 
