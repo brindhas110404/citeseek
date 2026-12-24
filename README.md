@@ -116,7 +116,7 @@ claude mcp add --transport http citeseek https://citeseek.brindhas110404.workers
   "headers": { "Authorization": "Bearer csk_..." } } } }
 ```
 
-Clients that only launch local servers (such as Claude Desktop's config file) can reach it through `npx mcp-remote https://citeseek.brindhas110404.workers.dev/mcp --header "Authorization: Bearer csk_..."`.
+Tested live with Claude Code (above). Cursor and other clients use the same standard MCP connection but have not been tested yet. Clients that only launch local servers (such as Claude Desktop's config file) can reach it through `npx mcp-remote https://citeseek.brindhas110404.workers.dev/mcp --header "Authorization: Bearer csk_..."`.
 
 **Design choices.**
 - **Passages, not answers.** The tools return the cited text and let the assistant's own model write the answer. A search costs one embedding and a rerank, with no chat-model call, and the assistant decides how to use the evidence.
