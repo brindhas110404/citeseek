@@ -98,6 +98,8 @@ Recall@6 on 40 questions, measured 2026-12-21 against the live models. Full resu
 | `list_papers` | The papers that are ready to search, with their ids |
 | `get_paper` | One paper's summary and key points |
 
+### Demo: Claude Code using the MCP server
+
 ![Claude Code is asked to list the user's papers and compare how two of them use attention. It calls CiteSeek's MCP tools 3 times, lists the 7 papers in the library, and answers with a Transformer vs BERT comparison table and 7 numbered citations to passages from both papers](docs/mcp-agent-demo.gif)
 
 *Recorded live on 2026-12-23 (waiting sped up 5x): Claude Code, connected to CiteSeek's MCP server, decides on its own to call the tools 3 times (list the library, then search two papers) and answers with citations to the exact passages.*
