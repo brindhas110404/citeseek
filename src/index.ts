@@ -36,6 +36,7 @@ export { ChatSession } from "./chat-session";
 export { PaperIngestionWorkflow } from "./workflow";
 
 const MAX_CHARS = 1_500_000; // ~250k words; keeps KV values and workflow runs reasonable
+const MAX_QUESTION_CHARS = 4_000; // a question, not a pasted paper; keeps embedding and model calls fast
 const STATES: PaperState[] = ["active", "archived", "deleted"];
 
 const app = new Hono<AppEnv>();
@@ -518,6 +519,9 @@ app.post("/api/chat", async (c) => {
   const body = await c.req.json<{ message?: string; sessionId?: string; paperId?: string | null }>();
   const message = body.message?.trim();
   if (!message) return c.json({ error: "Message cannot be empty" }, 400);
+  if (message.length > MAX_QUESTION_CHARS) {
+    return c.json({ error: `Questions can be up to ${MAX_QUESTION_CHARS.toLocaleString("en-US")} characters (yours is ${message.length.toLocaleString("en-US")}). Try a shorter question.` }, 400);
+  }
 
   const sessionId = body.sessionId || generateId();
   const env = c.env;
