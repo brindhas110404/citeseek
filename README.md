@@ -175,6 +175,10 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
 
 Leave both unset to turn the check off.
 
+It runs in "interaction-only" mode: real visitors pass silently and only see a checkbox if Cloudflare finds them suspicious. A request that skips the check, the way a bot would, is refused. Tested on the live site on 2026-12-24:
+
+![A curl sign-up request sent straight to the live CiteSeek API without a Turnstile token gets HTTP 400 and "Please complete the human check and try again."](docs/turnstile-bot-blocked.png)
+
 ### Accounts and passwords
 
 Accounts live in the D1 database `citeseek-db`, table `users`. Passwords are stored only as salted PBKDF2 hashes, so they can't be read back, only replaced. While developing, D1 is a local SQLite file under `.wrangler/state/`; the deployed app uses a separate database on Cloudflare (dashboard → **Storage & Databases → D1 → citeseek-db → Console**).
